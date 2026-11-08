@@ -75,7 +75,7 @@
 
 Read `AGENTS.md`, `REQUIREMENTS.md`, `DECISIONS.md` (D001–D035), and the docs listed in AGENTS.md, including RPI.md. Run `npm ci --ignore-scripts` and `npm run check` on the Mac.
 
-**The service is active on Node 26.11.1 / GPT-6.1 Sol, with a passing start check at 2026-10-16 18:07:50 UTC. Do not disturb it or run another credential-using BoC process. Next: observe the daily readiness check around 2026-10-17 18:07 UTC, read-only. See MODEL-NODE-UPGRADE.md.**
+**Read-only verification on 2026-11-08: the service remains active/running, PID 75927 (unchanged since October 16). Daily checks on November 6–8 rejected the expired AoC session. The operator replaced the cookie at 18:22 UTC on November 8; its owner/mode are correct, and a single standalone AoC-client `checkSession()` on the Pi returned `ok` afterward. No provider credentials were accessed, no model calls/submissions were made, and the service was not interrupted. Event spent/reserved remains zero on both providers; NTP is synchronized and root has 20 GiB free. Next: observe the daily readiness check around 2026-11-09 18:09 UTC, read-only, to confirm the full readiness check and healthchecks recovery. Do not run another credential-using BoC process. See MODEL-NODE-UPGRADE.md.**
 
 - **Look, never change:** `ssh boc@boc.local`, then `systemctl is-active boc`, `journalctl -u boc -n 50`, and `boc status ~/boc/var/event-2026.config.json`. These are safe while it runs.
 - **What needs the operator:**
