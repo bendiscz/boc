@@ -1,6 +1,6 @@
 # AoC access and site conduct
 
-Rechecked on **2026-09-27** from documentation only. No puzzle pages, inputs, or solutions were fetched, and BoC made no AoC requests. Recheck before live use and before each event.
+Rechecked on **2026-11-28** (previously 2026-09-27) from `/about`, `/2026/about`, and `/2026` countdown only. No puzzle pages, inputs, or solutions were fetched. Recheck before live use and before each event.
 
 ## Sources and findings
 
