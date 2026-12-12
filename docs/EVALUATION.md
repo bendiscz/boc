@@ -276,3 +276,13 @@ A short replay with Codex alone (`gpt-6-sol`), on the Pi with the service stoppe
 - **Time and credits:** `low` was 37% faster over the 13 parts (667 s against 1051 s) and used 62% fewer credits (10.22 against 27.03).
 - **Codex is much slower than Copilot on the same parts at either level:** for example 2019 day 25 part 1 took 116–298 s against 30–107 s. As the failover, it runs only when Copilot refuses.
 
+## AoC 2026 live event and 12-model Copilot benchmark (2026-12-12)
+
+- **Live AoC 2026 (`gpt-6.1-sol`, `low`, Pi SDK 1.3.0):** BoC solved all **24 of 24 stars** across days 1–12 unattended on `boc@boc.local`, each on **attempt 1, submission 1** (zero wrong submissions, zero failovers). Total wall time from `05:00:00 UTC` release to verified stars across all 12 days combined was **376.2 s (6m 16s)**, with **339.1 s** pure solve time across the 23 model-solved parts and **32.37556 / 300** Copilot AI credits spent (**0 / 300** Codex credits).
+- **Multi-model replay benchmark (Pi SDK 1.10.0):** With `boc.service` stopped after the concluded event and an operator-authorized replay pool of `767.62444` Copilot AI credits (`267.62444` unspent + `500`), 11 candidate models were benchmarked sequentially via `boc replay` (zero AoC traffic).
+  - **Full-event 24/24 finishers (in addition to `gpt-6.1-sol`):** `gpt-6.1-terra` (`medium`, 23/23 first-try, 478.7 s, 25.88 credits), `gemini-4-neon` (`low`, 23/23 first-try, 650.8 s, 131.79 credits), `claude-haiku-5.5` (`high`, 23/23 first-try, 912.1 s, **8.81 credits**), `mai-code-2` (`medium`, 23/23 first-try, 1058.1 s, 23.77 credits), `claude-sonnet-5.5` (`low`, 23/23 first-try, 6.3 s median, 1157.2 s, 75.11 credits), and `gpt-6-luna` (`high`, 23/23 solved, 22/23 first-try, 1467.6 s, **8.27 credits**).
+  - **`mai-code-2-flash` (`high`):** Solved 22/23 parts first-try (days 1–11) with zero wrong submissions for **11.73 credits**, timing out only on day 12 part 1.
+  - **Cap-stopped / skipped runs:** `gemini-4-hydrogen` (`19/19` first-try, 113.98 credits), `grok-4.7` (`18/18` first-try, 136.20 credits), and `gemini-4-carbon` (`17/17` first-try, 133.28 credits) stopped cleanly at per-model or global reservation headroom boundaries (`668.809312` total replay credits spent, `98.815128` remaining, `0` held reservations), leaving `claude-opus-5.5` (`minimumAttemptCredits = 102.0`) unstarted at `0` spend.
+  - Full puzzle-free comparison report and dataset: [AOC-2026-BENCHMARK.md](AOC-2026-BENCHMARK.md) and [`aoc-2026-benchmark.json`](aoc-2026-benchmark.json).
+
+

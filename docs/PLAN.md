@@ -1,10 +1,10 @@
 # Development plan and session handoff
 
-## Current state (2026-10-16, GPT-6.1 Sol and Node 26 running in production)
+## Current state (2026-12-12, AoC 2026 complete — 24/24 stars — and 12-model benchmark recorded)
 
-- **Working end to end, and deployed.** BoC's unattended host is the operator's Raspberry Pi 5, `boc@boc.local` (D027, RPI.md). It waits for AoC 2026 (release of day 1: 2026-12-01 05:00 UTC), with a readiness check every day while waiting (D029), then at T−30 and T−5.
-  - **The operator restarted the service at 2026-10-16 18:07:47 UTC; read-only verification confirms active/running, PID 75927. The start check passed at 18:07:50 UTC and BoC is waiting for day 1.** It previously restarted successfully at 16:00:37 UTC, then the operator stopped it again at **16:28:11 UTC**; verified PID 0/no other Node process. Its last service start check passed at 16:00:39 UTC. The operator has now installed **global Node 26.11.1**, independently verified over SSH. Clean install, all 216 tests, audit and full preflight pass on that binary; event readiness passed at **17:07:56 UTC**. Restart is now verified; the next daily readiness check is due around 2026-10-17 18:07 UTC.
-  - The Pi is built from `27de39f` with Pi SDK 1.3.0 and tier-aware pricing; subsequent checkout changes are documentation-only. Clean install, all 216 tests, build, audit and full sandbox/toolchain probe pass on global Node 26.11.1. The initial SDK-only rollout also passed these checks on Node 24. A supervised current-model replay passed on both providers, followed by a timed event readiness run: `start check passed` at 14:37:42 UTC and waiting for day 1. The timed run stopped cleanly after 20 seconds. The subsequent systemd restart also passed readiness (above).
+- **AoC 2026 completed flawlessly.** Running unattended on `boc@boc.local` (`gpt-6.1-sol`, `reasoning: "low"`, Node 26.11.1, Pi SDK 1.3.0), BoC earned all **24 / 24 stars** across days 1–12 on **attempt 1, submission 1** (zero wrong answers, zero failovers). Total wall time from `05:00:00 UTC` release to verified stars across all 12 days was **376.2 s (6m 16s)** (**339.1 s** pure solve time), spending **32.37556 / 300** Copilot AI credits and **0 / 300** Codex credits.
+- **Post-event state & Pi SDK 1.10.0 upgrade (`2026-12-12`).** The operator stopped `boc.service` (`MainPID=0`) after the concluded event. BoC's Pi SDK family is upgraded to **`1.10.0`** (`9b0d8e8`, 218 offline tests, zero audit findings, Linux/macOS Node 24/26 CI green) and deployed on the Pi (`check.sh --probe` passed; rollback checkpoint in `var/deploy/pi-1.10.0-20261212/`).
+- **12-model AoC 2026 Copilot replay benchmark (`2026-12-12`).** Eleven Copilot models were replayed cheapest-first against cached `event-2026` (zero AoC traffic) within an authorized `767.62444`-credit pool (`267.62444` unspent + `500`), spending **668.809312** Copilot AI credits (`98.815128` remaining, **0** held reservations; all bench configs closed at actual spend). See [AOC-2026-BENCHMARK.md](AOC-2026-BENCHMARK.md) and [`aoc-2026-benchmark.json`](aoc-2026-benchmark.json); private storages and summaries live under `~boc/boc/var/bench/aoc2026-*/` on the Pi.
 - **Commands:**
   - `run`, `status`, `views`, `--tui`, `events.log`;
   - the ledger and submission operator commands;
@@ -27,6 +27,7 @@
   - `npm run test:executor -- <id> --toolchains` passes on Docker Desktop and on the Pi (bare-metal Linux, 16K pages), including the session checks.
   - `npm run test:linux -- <id>` passes on a native Linux daemon (dind) under umask 022 and 077. An amd64 run is still open.
 - **AoC account (all solved on the first submission unless noted in EVALUATION.md):**
+  - AoC 2026: complete, 24 stars (live event).
   - AoC 2025: complete, 24 stars.
   - AoC 2019: complete, 50 stars.
   - AoC 2024: days 1–24 and day 25 part 1; day 25 part 2 (the button) is pending and needs no model call.
@@ -66,16 +67,18 @@
     | `bench-pi-2019-r-low`, `-r-medium`, `-r-high` | reasoning-effort replays | Copilot 20.23, 24.54, 26.61 |
     | `bench-hard-2024-default`, `-low`, `bench-hard-2019-default`, `-low` | hardest past parts, low against the default | Copilot 25.55, 21.66, 21.52, 11.40 |
     | `bench-codex-{2019,2024}-{default,low}` | Codex, low against the default | Codex 7.71, 19.31, 4.95, 5.27 |
+    | `event-2026` | Live AoC 2026 (`gpt-6.1-sol`, `low`): 24/24 stars | Copilot 32.38; Codex 0 |
+    | `bench-aoc2026-*` (11 configs) | Post-event AoC 2026 Copilot model benchmark ([AOC-2026-BENCHMARK.md](AOC-2026-BENCHMARK.md)) | Copilot 668.81 total (closed at actual spend) |
 
-  - **Allowance:** the operator's standing allowance is 300 per event and 100 per puzzle per config and provider, in native units. No provider-side caps are configured.
+  - **Allowance:** the operator's standing allowance is 300 per event and 100 per puzzle per config and provider, in native units (plus the one-time +500 Copilot benchmark allowance on 2026-12-12, closed after completion). No provider-side caps are configured.
 - **Development host (Mac).** It sits behind a TLS-intercepting proxy: prefix live commands with `NODE_EXTRA_CA_CERTS=/Users/benda/Work/ts/pki/ts_bundle.pem`, and pass the CA to Docker builds as a BuildKit secret (SANDBOX.md). An image rebuild takes about 19 minutes through the proxy. It idle-sleeps; use `caffeinate` for long local runs. The Pi is outside the proxy and needs no CA.
-- **Checks.** `npm run check`: 216 offline tests. Runtime: global Node 26.11.1 on the Pi, with tested Node 24.21.0 rollback support. Pi family 1.3.0 (D032), Zod 4.6.7, Biome 2.5.15, Node types 26.6.5, TypeScript 6.0.3. Final code CI passed all Linux/macOS × Node 24/26 jobs at `27de39f` ([run 38934703130](https://github.com/bendiscz/boc/actions/runs/38934703130)).
+- **Checks.** `npm run check`: 218 offline tests. Runtime: global Node 26.11.1 on the Pi, with tested Node 24.21.0 rollback support. Pi family 1.10.0, TypeBox 1.3.27, Zod 4.6.7, Biome 2.5.15, Node types 26.6.5, TypeScript 6.0.3.
 
 ## Next session: start here
 
-Read `AGENTS.md`, `REQUIREMENTS.md`, `DECISIONS.md` (D001–D035), and the docs listed in AGENTS.md, including RPI.md. Run `npm ci --ignore-scripts` and `npm run check` on the Mac.
+Read `AGENTS.md`, `REQUIREMENTS.md`, `DECISIONS.md` (D001–D035), and the docs listed in AGENTS.md, including RPI.md and [AOC-2026-BENCHMARK.md](AOC-2026-BENCHMARK.md). Run `npm ci --ignore-scripts` and `npm run check` on the Mac.
 
-**Pre-event verification on 2026-11-28: `boc.service` remains active/running, PID 75927 (`NRestarts=0`, unchanged since October 16). Daily checks passed on November 9–15, recovered automatically on November 20 after transient Copilot reachability errors on November 16–19, and passed for 8 consecutive days through 2026-11-27 18:11:06 UTC. Event spent/reserved remains 0/0 on both providers (`300` remaining each); NTP is synchronized, CPU is 42.5 °C (`throttled=0x0`), zero MMC/ext4 errors, and root has 20 GiB free. With the operator's go-ahead, lock-free `boc alert-test` sent a test ntfy push and healthchecks.io success ping, and `deploy/rpi/check.sh ~/boc/var/event-2026.config.json --probe` passed all host, isolation, warm-session (45 ms), and toolchain (`python3`/`advent_of_code_ocr`, `uv`, `node`, `go`, `rustc`, `cargo`) checks without disturbing the running service or leaving containers behind. AoC 2026 rules/countdown (`2026-12-01 05:00 UTC`), Copilot/Codex policies, and `gpt-6.1-sol` native credit rates were rechecked and match the active config. Next: confirm alert/ping arrival and healthchecks.io cron (`25 4 1-12 12 *` UTC), verify leaderboard membership, and monitor the `2026-12-01 04:30 UTC` pre-release check and `05:00 UTC` Day 1 release.**
+**AoC 2026 is complete (24/24 stars on the first submission, 32.37556 Copilot AI credits), `boc.service` is stopped on `boc@boc.local`, and the post-event 12-model Copilot benchmark is recorded in `docs/AOC-2026-BENCHMARK.md` and `docs/aoc-2026-benchmark.json` (668.809312 replay credits spent, 0 held reservations, all bench configs closed at actual spend). Optional follow-ups if requested by the operator: press the model-free AoC 2024 day 25 button, reconcile Copilot billing dashboard figures, or resume the 4 cap-stopped/skipped benchmark lanes (`gemini-4-hydrogen`, `grok-4.7`, `gemini-4-carbon`, `claude-opus-5.5`) with a lower `assumedMaxOutputTokens` (e.g. `16000`) and fresh operator budget authorization.**
 
 - **Look, never change:** `ssh boc@boc.local`, then `systemctl is-active boc`, `journalctl -u boc -n 50`, and `boc status ~/boc/var/event-2026.config.json`. These are safe while it runs.
 - **What needs the operator:**
