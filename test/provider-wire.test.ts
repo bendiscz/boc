@@ -4,9 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { zstdDecompressSync } from "node:zlib";
-import { type AssistantMessage, normalizeContext, Type } from "@earendil-works/pi-ai";
+import {
+  type AssistantMessage,
+  clampThinkingLevel,
+  isModelType,
+  normalizeContext,
+} from "@earendil-works/pi-ai";
 import { githubCopilotProvider } from "@earendil-works/pi-ai/providers/github-copilot";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
+import { Type } from "typebox";
 import { parseCredits, tokenCost } from "../src/budget/credits.ts";
 import { parseConfig } from "../src/config.ts";
 import { createGuardedStreams } from "../src/pi/guarded-streams.ts";
@@ -259,14 +265,16 @@ for (const provider of providers) {
     assert.equal(request.body.stream, true);
     assert.equal(request.body.store, false);
     assert.equal(request.body.model, modelId);
-    assert.deepEqual(request.body.reasoning, { effort: "low", summary: "auto" });
-    if (provider === "github-copilot") assert.equal(request.body.max_output_tokens, 128);
-    else {
-      assert.equal(
-        request.body.max_output_tokens,
-        undefined,
-        "Codex still ignores maxTokens: retain assumed output estimate",
-      );
+    assert.equal(request.body.max_output_tokens, 128);
+    if (provider === "github-copilot") {
+      assert.deepEqual(request.body.reasoning, { effort: "medium", summary: "auto" });
+      assert.ok(Array.isArray(request.body.input));
+      assert.deepEqual(request.body.input.at(-1), {
+        type: "configuration_update",
+        reasoning: { effort: "low" },
+      });
+    } else {
+      assert.deepEqual(request.body.reasoning, { effort: "low", summary: "auto" });
       assert.equal(request.headers.get("chatgpt-account-id"), "synthetic-account");
     }
     assert.deepEqual(f.order, ["reserve", "settle"]);
@@ -469,3 +477,245 @@ for (const provider of providers) {
     assert.equal(f.receipts[0]?.stopReason, "error");
   });
 }
+
+test("github-copilot: catalog provides all 11 AoC 2026 benchmark models and their reasoning levels", () => {
+  const catalog = githubCopilotProvider().getModels();
+  const expected = [
+    ["mai-code-2-flash", "openai-responses", "high"],
+    ["gpt-6-luna", "openai-responses", "high"],
+    ["claude-haiku-5.5", "anthropic-messages", "high"],
+    ["mai-code-2", "openai-responses", "medium"],
+    ["gpt-6.1-terra", "openai-responses", "medium"],
+    ["gemini-4-hydrogen", "openai-completions", "medium"],
+    ["grok-4.7", "openai-responses", "medium"],
+    ["claude-sonnet-5.5", "anthropic-messages", "low"],
+    ["gemini-4-neon", "openai-completions", "low"],
+    ["gemini-4-carbon", "openai-completions", "low"],
+    ["claude-opus-5.5", "anthropic-messages", "low"],
+  ] as const;
+  for (const [id, api, level] of expected) {
+    const model = catalog.find((m) => m.id === id);
+    assert.ok(model, `missing ${id}`);
+    assert.ok(isModelType(model, "chat"));
+    assert.equal(model.provider, "github-copilot");
+    assert.equal(model.api, api);
+    assert.equal(model.reasoning, true);
+    assert.equal(clampThinkingLevel(model, level), level, `${id} must support ${level}`);
+  }
+});
+
+test("github-copilot: openai-completions and anthropic-messages wire payloads, caps, and credit derivation", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "boc-wire-copilot-apis-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const credentialFile = join(dir, "copilot.json");
+  await writeFile(
+    credentialFile,
+    JSON.stringify({
+      type: "oauth",
+      access: syntheticToken,
+      refresh: "synthetic-refresh",
+      expires: Date.now() + 3_600_000,
+      availableModelIds: ["gemini-4-hydrogen", "claude-haiku-5.5"],
+    }),
+    { mode: 0o600 },
+  );
+  const requests: { url: string; body: Record<string, unknown> }[] = [];
+  let respond: () => Response = () => new Response("", { status: 500 });
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const bytes = Buffer.from(await request.arrayBuffer());
+    const json =
+      request.headers.get("content-encoding") === "zstd"
+        ? zstdDecompressSync(bytes).toString()
+        : bytes.toString();
+    requests.push({ url: request.url, body: JSON.parse(json) });
+    return respond();
+  });
+
+  // 1. Gemini 4 Hydrogen via Copilot openai-completions
+  const geminiCfg = parseConfig({
+    version: 1,
+    event: { year: 2026 },
+    storageDir: join(dir, "var-gemini"),
+    aoc: { sessionCookieFile: join(dir, "absent") },
+    creditPools: [
+      {
+        id: "pool",
+        provider: "github-copilot",
+        unit: "copilot-ai-credit",
+        limits: { event: "150", perPuzzle: "100" },
+      },
+    ],
+    subscriptions: [
+      {
+        id: "copilot",
+        provider: "github-copilot",
+        credentialFile,
+        model: "gemini-4-hydrogen",
+        reasoning: "medium",
+        creditPool: "pool",
+        limits: { event: "150", perPuzzle: "100" },
+        estimate: {
+          pricing: "copilot-2026-12",
+          rates: { input: "150", output: "750", cacheRead: "7.5", cacheWrite: "0" },
+          assumedMaxOutputTokens: 32_000,
+        },
+      },
+    ],
+  });
+  const geminiSub = geminiCfg.subscriptions[0];
+  assert.ok(geminiSub);
+  const geminiAdapter = await createCopilotAdapter(geminiSub);
+  let geminiCharge: Awaited<ReturnType<typeof geminiAdapter.meter.actualCharge>> | undefined;
+  const geminiStreams = createGuardedStreams({
+    model: geminiAdapter.model,
+    transport: geminiAdapter.transport,
+    ...(geminiAdapter.outputCap ? { outputCap: geminiAdapter.outputCap } : {}),
+    admission: {
+      reserve: async (req) => {
+        const res = await geminiAdapter.meter.maxCharge(req);
+        return {
+          settle: async (msg) => {
+            geminiCharge = await geminiAdapter.meter.actualCharge(msg, res);
+          },
+        };
+      },
+    },
+  });
+  respond = () =>
+    new Response(
+      [
+        `data: ${JSON.stringify({ id: "c1", choices: [{ index: 0, delta: { role: "assistant", content: "42" }, finish_reason: null }] })}\n\n`,
+        `data: ${JSON.stringify({
+          id: "c1",
+          choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 50,
+            total_tokens: 1050,
+            prompt_tokens_details: { cached_tokens: 800 },
+            completion_tokens_details: { reasoning_tokens: 30 },
+          },
+        })}\n\n`,
+        "data: [DONE]\n\n",
+      ].join(""),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  const geminiRes = await geminiStreams
+    .streamSimple(geminiAdapter.model, context(), { reasoning: "medium", maxTokens: 256 })
+    .result();
+  assert.equal(geminiRes.stopReason, "stop");
+  assert.equal(requests[0]?.url, "https://api.individual.githubcopilot.com/chat/completions");
+  assert.equal(requests[0]?.body.reasoning_effort, "medium");
+  assert.equal(
+    requests[0]?.body.max_completion_tokens ?? requests[0]?.body.max_tokens,
+    256,
+    "output cap sent on completions",
+  );
+  assert.equal(geminiRes.usage.input, 200);
+  assert.equal(geminiRes.usage.cacheRead, 800);
+  assert.equal(geminiRes.usage.output, 50);
+  assert.equal(
+    geminiCharge?.credits,
+    tokenCost(parseCredits("150"), 200) +
+      tokenCost(parseCredits("7.5"), 800) +
+      tokenCost(parseCredits("750"), 50),
+  );
+
+  // 2. Claude Haiku 5.5 via Copilot anthropic-messages
+  const claudeCfg = parseConfig({
+    version: 1,
+    event: { year: 2026 },
+    storageDir: join(dir, "var-claude"),
+    aoc: { sessionCookieFile: join(dir, "absent") },
+    creditPools: [
+      {
+        id: "pool",
+        provider: "github-copilot",
+        unit: "copilot-ai-credit",
+        limits: { event: "100", perPuzzle: "100" },
+      },
+    ],
+    subscriptions: [
+      {
+        id: "copilot",
+        provider: "github-copilot",
+        credentialFile,
+        model: "claude-haiku-5.5",
+        reasoning: "high",
+        creditPool: "pool",
+        limits: { event: "100", perPuzzle: "100" },
+        estimate: {
+          pricing: "copilot-2026-12",
+          rates: { input: "10", output: "50", cacheRead: "1", cacheWrite: "12.5" },
+          longContext: {
+            inputTokensAbove: 100_000,
+            rates: { input: "50", output: "250", cacheRead: "5", cacheWrite: "62.5" },
+          },
+          assumedMaxOutputTokens: 32_000,
+        },
+      },
+    ],
+  });
+  const claudeSub = claudeCfg.subscriptions[0];
+  assert.ok(claudeSub);
+  const claudeAdapter = await createCopilotAdapter(claudeSub);
+  let claudeCharge: Awaited<ReturnType<typeof claudeAdapter.meter.actualCharge>> | undefined;
+  const claudeStreams = createGuardedStreams({
+    model: claudeAdapter.model,
+    transport: claudeAdapter.transport,
+    ...(claudeAdapter.outputCap ? { outputCap: claudeAdapter.outputCap } : {}),
+    admission: {
+      reserve: async (req) => {
+        const res = await claudeAdapter.meter.maxCharge(req);
+        return {
+          settle: async (msg) => {
+            claudeCharge = await claudeAdapter.meter.actualCharge(msg, res);
+          },
+        };
+      },
+    },
+  });
+  respond = () =>
+    sse([
+      {
+        type: "message_start",
+        message: {
+          id: "msg_c1",
+          type: "message",
+          role: "assistant",
+          model: "claude-haiku-5.5",
+          content: [],
+          stop_reason: null,
+          usage: {
+            input_tokens: 100,
+            output_tokens: 1,
+            cache_read_input_tokens: 500,
+            cache_creation_input_tokens: 200,
+          },
+        },
+      },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "42" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 40 } },
+      { type: "message_stop" },
+    ]);
+  const claudeRes = await claudeStreams
+    .streamSimple(claudeAdapter.model, context(), { reasoning: "high", maxTokens: 256 })
+    .result();
+  assert.equal(claudeRes.stopReason, "stop");
+  assert.equal(requests[1]?.url, "https://api.individual.githubcopilot.com/v1/messages?beta=true");
+  assert.equal(requests[1]?.body.max_tokens, 256);
+  assert.equal(claudeRes.usage.input, 100);
+  assert.equal(claudeRes.usage.cacheRead, 500);
+  assert.equal(claudeRes.usage.cacheWrite, 200);
+  assert.equal(claudeRes.usage.output, 40);
+  assert.equal(
+    claudeCharge?.credits,
+    tokenCost(parseCredits("10"), 100) +
+      tokenCost(parseCredits("1"), 500) +
+      tokenCost(parseCredits("12.5"), 200) +
+      tokenCost(parseCredits("50"), 40),
+  );
+});

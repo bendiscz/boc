@@ -3,8 +3,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { normalizeContext, Type } from "@earendil-works/pi-ai";
+import { type AnyModel, normalizeContext } from "@earendil-works/pi-ai";
 import { defineTool, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import type { Admission } from "../src/pi/guarded-streams.ts";
 import {
   FAKE_MODEL,
@@ -137,7 +138,6 @@ function compactableSettings() {
     retry: { enabled: false, provider: { maxRetries: 0 } },
     cacheWarming: "off",
     transport: "sse",
-    enableInstallTelemetry: false,
     enableAnalytics: false,
     images: { blockImages: true },
   });
@@ -232,10 +232,18 @@ test("runtime facade rejects unsupported operations and unknown providers", asyn
     assert.throws(() => runtime[operation], /Unsupported/);
   }
   await assert.rejects(async () => f.runtime.checkAuth("openai-codex"));
+  const base = {
+    id: FAKE_MODEL.id,
+    name: FAKE_MODEL.name,
+    provider: FAKE_MODEL.provider,
+    baseUrl: FAKE_MODEL.baseUrl,
+    input: FAKE_MODEL.input,
+    cost: FAKE_MODEL.cost,
+  };
   for (const candidate of [
-    { ...FAKE_MODEL, type: "classifier" as const },
-    { ...FAKE_MODEL, type: "image" as const, output: ["image" as const] },
-  ]) {
+    { ...base, type: "classifier" as const, api: "openai-decisions" as const, contextWindow: 1024 },
+    { ...base, type: "image" as const, api: "openai-images" as const, output: ["image" as const] },
+  ] satisfies AnyModel[]) {
     await assert.rejects(async () => f.runtime.getAuth(candidate), /Unsupported.*model type/);
   }
   assert.throws(() =>

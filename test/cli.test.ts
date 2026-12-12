@@ -26,7 +26,11 @@ function capture() {
  * real `../.secrets/` paths: on an operator's machine they exist (for example the
  * alert destinations), and a test would page the operator.
  */
-async function hermeticExample(t: test.TestContext, drop: string[] = []): Promise<string> {
+async function hermeticExample(
+  t: test.TestContext,
+  drop: string[] = [],
+  year?: number,
+): Promise<string> {
   const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -35,10 +39,11 @@ async function hermeticExample(t: test.TestContext, drop: string[] = []): Promis
   const example = JSON.parse(
     await readFile(new URL("../examples/boc.config.json", import.meta.url), "utf8"),
   );
-  const text = JSON.stringify({ ...example, storageDir: "var" }).replaceAll(
-    "../.secrets/",
-    "missing-secrets/",
-  );
+  const text = JSON.stringify({
+    ...example,
+    ...(year === undefined ? {} : { event: { year } }),
+    storageDir: "var",
+  }).replaceAll("../.secrets/", "missing-secrets/");
   const config = JSON.parse(text);
   for (const key of drop) delete config[key];
   assert.doesNotMatch(JSON.stringify(config), /\.secrets/);
@@ -276,7 +281,7 @@ test("the submission override command requires exact arguments and the store loc
 });
 
 test("calibration runs need explicit released days and an interactive login needs a terminal", async (t) => {
-  const example = await hermeticExample(t);
+  const example = await hermeticExample(t, [], new Date().getUTCFullYear() + 1);
   let output = capture();
   assert.equal(await runCli(["run", example, "--calibrate"], output), 2);
   output = capture();

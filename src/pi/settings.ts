@@ -9,7 +9,6 @@ export function createOfflineSettings(): SettingsManager {
     retry: { enabled: false, provider: { maxRetries: 0 } },
     cacheWarming: "off",
     transport: "sse",
-    enableInstallTelemetry: false,
     enableAnalytics: false,
     images: { blockImages: true },
   });
